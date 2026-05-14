@@ -8,15 +8,24 @@ export function goreBaseWidth(paperWidth: number, goreCount: number): number {
   return paperWidth / goreCount;
 }
 
+/** Slider endpoints for `profileExponentFromT` / `profileTFromExponentK`. */
+const PROFILE_K_ROUND = 0.52;
+const PROFILE_K_POINT = 3.05;
+
 /**
  * profileT in [0, 1]: 0 = fuller / rounder silhouette, 1 = tighter / pointier.
  * Maps to exponent k on sin((π/2)·u) in the half-width law (k=1 is the classic hemisphere gore).
  */
 export function profileExponentFromT(profileT: number): number {
   const t = Math.min(1, Math.max(0, profileT));
-  const kRound = 0.52;
-  const kPoint = 3.05;
-  return kRound + t * (kPoint - kRound);
+  return PROFILE_K_ROUND + t * (PROFILE_K_POINT - PROFILE_K_ROUND);
+}
+
+/** Inverse of `profileExponentFromT`: k in [kRound, kPoint] → profileT in [0, 1]. */
+export function profileTFromExponentK(k: number): number {
+  if (!Number.isFinite(k)) return 0;
+  const span = PROFILE_K_POINT - PROFILE_K_ROUND;
+  return Math.min(1, Math.max(0, (k - PROFILE_K_ROUND) / span));
 }
 
 /** Half-width of gore at normalized height u ∈ [0,1], apex u=0, rim u=1. */

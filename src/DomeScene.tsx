@@ -1,10 +1,10 @@
-import { useLayoutEffect, useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Canvas } from "@react-three/fiber";
 import { Edges, OrbitControls, PerspectiveCamera } from "@react-three/drei";
+import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import * as THREE from "three";
 import { FieldInfo } from "./FieldInfo";
 import { buildFullAirshipGeometry, type PreviewRimMode } from "./goreMath";
-import { TailCruciformFinsMesh } from "./TailFinsPreview";
 
 /** Lay assembly on its side for preview (+90° around X). */
 const PREVIEW_TILT_X = Math.PI / 2;
@@ -105,10 +105,7 @@ function SceneContent({
   goreCount,
   profileExponentK,
   rimMode,
-  showTailFins,
-  finRootFromTip,
-  finAft,
-  finOutboard,
+  orbitControlsRef,
 }: {
   rimRadius: number;
   noseStripHeight: number;
@@ -117,10 +114,7 @@ function SceneContent({
   goreCount: number;
   profileExponentK: number;
   rimMode: PreviewRimMode;
-  showTailFins: boolean;
-  finRootFromTip: number;
-  finAft: number;
-  finOutboard: number;
+  orbitControlsRef: RefObject<OrbitControlsImpl>;
 }) {
   const axisLen = noseStripHeight + cylinderHeight + tailStripHeight;
   const span = Math.max(rimRadius, axisLen) * 2.5;
@@ -143,27 +137,21 @@ function SceneContent({
           profileExponentK={profileExponentK}
           rimMode={rimMode}
         />
-        <TailCruciformFinsMesh
-          rimRadius={rimRadius}
-          cylinderHeight={cylinderHeight}
-          tailStripHeight={tailStripHeight}
-          profileExponentK={profileExponentK}
-          finRootFromTip={finRootFromTip}
-          finAft={finAft}
-          finOutboard={finOutboard}
-          visible={showTailFins}
-        />
       </group>
       <OrbitControls
+        ref={orbitControlsRef}
+        enableDamping
+        dampingFactor={0.08}
         enablePan
-        panSpeed={0.75}
+        panSpeed={1.1}
+        screenSpacePanning
         rotateSpeed={0.9}
         minPolarAngle={0}
         maxPolarAngle={Math.PI}
         minAzimuthAngle={-Infinity}
         maxAzimuthAngle={Infinity}
         minDistance={Math.max(rimRadius, axisLen) * 1.05}
-        maxDistance={Math.max(rimRadius, axisLen) * 14}
+        maxDistance={Math.max(rimRadius, axisLen) * 22}
         target={[0, targetY, 0]}
       />
     </>
@@ -177,9 +165,6 @@ export function DomeScene({
   tailStripHeight,
   goreCount,
   profileExponentK,
-  finRootFromTip,
-  finAft,
-  finOutboard,
 }: {
   rimRadius: number;
   noseStripHeight: number;
@@ -187,40 +172,26 @@ export function DomeScene({
   tailStripHeight: number;
   goreCount: number;
   profileExponentK: number;
-  finRootFromTip: number;
-  finAft: number;
-  finOutboard: number;
 }) {
   const [rimMode, setRimMode] = useState<PreviewRimMode>("smooth");
-  const [showTailFins, setShowTailFins] = useState(true);
+  const orbitControlsRef = useRef<OrbitControlsImpl>(null!);
 
   return (
     <div className="viewport-stage">
       <div className="viewport-chrome">
-        <span className="viewport-chrome-title">3D preview — nose · body · tail (drag to orbit)</span>
+        <span className="viewport-chrome-title">
+          3D preview — drag to orbit · right-drag / two-finger to pan · scroll to dolly
+        </span>
         <div className="viewport-chrome-right">
-          <div className="viewport-fins-toggle">
-            <label>
-              <input
-                type="checkbox"
-                checked={showTailFins}
-                onChange={(e) => setShowTailFins(e.target.checked)}
-              />
-              <span>Tail fins (4×)</span>
-            </label>
-            <FieldInfo label="Tail fins vs gore pattern">
-              <p>
-                Four identical flat plates in a <strong>cruciform</strong> (+ from astern). Each fin’s inner edge
-                follows the hull radius (tail meridian + cylinder) with a tiny standoff so it reads as mounted on the
-                surface; light ridge lines mark the inner edge.
-              </p>
-              <p>
-                <strong>Not part of the gore strip</strong> — the tail gore is still an axisymmetric developable cap.
-                Use the left panel to set fin size and how far the root sits from the tail tip (inches). Cut fins from
-                separate sheet stock for the model (same pattern ×4, rotated 90°).
-              </p>
-            </FieldInfo>
-          </div>
+          <button
+            type="button"
+            className="viewport-reset-btn"
+            onClick={() => {
+              orbitControlsRef.current?.reset();
+            }}
+          >
+            Reset view
+          </button>
           <div className="preview-rim-toggle" role="group" aria-label="How the rim is approximated in 3D">
             <button
               type="button"
@@ -257,10 +228,7 @@ export function DomeScene({
           goreCount={goreCount}
           profileExponentK={profileExponentK}
           rimMode={rimMode}
-          showTailFins={showTailFins}
-          finRootFromTip={finRootFromTip}
-          finAft={finAft}
-          finOutboard={finOutboard}
+          orbitControlsRef={orbitControlsRef}
         />
       </Canvas>
     </div>

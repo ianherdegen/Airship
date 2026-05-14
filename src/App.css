@@ -461,6 +461,23 @@ button:hover {
   justify-content: center;
 }
 
+.pattern-inner.pattern-inner--pannable {
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+.pattern-inner--pannable {
+  cursor: grab;
+}
+
+.pattern-inner--pannable:active {
+  cursor: grabbing;
+}
+
+.pattern-pannable {
+  flex-shrink: 0;
+}
+
 .pattern-inner svg {
   max-width: 100%;
   height: auto;
@@ -502,31 +519,23 @@ button:hover {
   overflow: visible;
 }
 
-.viewport-fins-toggle {
-  display: flex;
-  align-items: center;
-  gap: 0.2rem;
-}
-
-.viewport-fins-toggle label {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  margin: 0;
+.viewport-reset-btn {
+  font: inherit;
   font-size: 0.72rem;
   font-weight: 600;
   letter-spacing: 0.03em;
-  color: var(--muted);
-  cursor: pointer;
-  user-select: none;
-}
-
-.viewport-fins-toggle label:hover {
+  padding: 0.35rem 0.65rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.06);
   color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
 }
 
-.viewport-fins-toggle input {
-  accent-color: var(--accent-dim);
+.viewport-reset-btn:hover {
+  border-color: var(--accent-dim);
+  color: var(--accent);
 }
 
 .viewport-chrome-title {

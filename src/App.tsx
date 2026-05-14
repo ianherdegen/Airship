@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type WheelEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from "react";
 import { DomeScene } from "./DomeScene";
 import { FieldInfo } from "./FieldInfo";
 import { GoreSvg, buildPrintableSvgString } from "./GoreSvg";
@@ -6,6 +6,7 @@ import {
   goreBaseWidth,
   meridianLength,
   profileExponentFromT,
+  profileTFromExponentK,
   rimRadiusFromPaperWidth,
   sheetUseMetrics,
 } from "./goreMath";
@@ -28,17 +29,13 @@ import {
 const GORE_MIN = 8;
 const GORE_MAX = 16;
 
-const DEFAULT_PAPER_IN = 18;
-const DEFAULT_GORE_COUNT = 12;
-
-function initialSheetHeightIn(): number {
-  const r = rimRadiusFromPaperWidth(DEFAULT_PAPER_IN);
-  const hMin = minGoreStripHeightIn(r);
-  const target = 2 * hMin + 0.35 + 0.55;
-  return clampIn(target, Math.max(SHEET_H_MIN_IN, minSheetHeightInches(r, 0.35)), SHEET_H_MAX_IN);
-}
-
-const DEFAULT_PROFILE_T = 0.1935;
+const DEFAULT_PAPER_IN = 60;
+const DEFAULT_GORE_COUNT = 10;
+const DEFAULT_SHEET_HEIGHT_IN = 96;
+const DEFAULT_MIDDLE_CYL_IN = 60;
+const DEFAULT_NOSE_CAP_IN = 12;
+const DEFAULT_PROFILE_K = 0.6;
+const DEFAULT_PROFILE_T = profileTFromExponentK(DEFAULT_PROFILE_K);
 
 function parseIn(raw: string): number | null {
   const v = parseFloat(raw);
@@ -48,24 +45,21 @@ function parseIn(raw: string): number | null {
 export default function App() {
   const [paperWidthIn, setPaperWidthIn] = useState(DEFAULT_PAPER_IN);
   const [goreCount, setGoreCount] = useState(DEFAULT_GORE_COUNT);
-  const [symmetricCaps, setSymmetricCaps] = useState(true);
-  const [middleCylinderIn, setMiddleCylinderIn] = useState(0.35);
-  const [noseCapIn, setNoseCapIn] = useState(() => {
-    const r = rimRadiusFromPaperWidth(DEFAULT_PAPER_IN);
-    const inner = printableHeightIn(initialSheetHeightIn());
-    const hMin = minGoreStripHeightIn(r);
-    const c = 0.35;
-    const each = (inner - c) / 2;
-    return Math.max(hMin, each);
-  });
-  const [sheetHeightIn, setSheetHeightIn] = useState(initialSheetHeightIn);
+  const [symmetricCaps, setSymmetricCaps] = useState(false);
+  const [middleCylinderIn, setMiddleCylinderIn] = useState(DEFAULT_MIDDLE_CYL_IN);
+  const [noseCapIn, setNoseCapIn] = useState(DEFAULT_NOSE_CAP_IN);
+  const [sheetHeightIn, setSheetHeightIn] = useState(DEFAULT_SHEET_HEIGHT_IN);
   const [profileT, setProfileT] = useState(DEFAULT_PROFILE_T);
   const [downloadOneGore, setDownloadOneGore] = useState(true);
-  /** Tail fin preview (inches); clamped to hull geometry when passed to 3D. */
-  const [finRootFromTipIn, setFinRootFromTipIn] = useState(0.72);
-  const [finAftIn, setFinAftIn] = useState(0.62);
-  const [finOutboardIn, setFinOutboardIn] = useState(0.55);
   const [patternZoom, setPatternZoom] = useState(1);
+  const [patternPan, setPatternPan] = useState({ x: 0, y: 0 });
+  const patternPanDrag = useRef<{
+    pointerId: number | null;
+    startX: number;
+    startY: number;
+    ox: number;
+    oy: number;
+  }>({ pointerId: null, startX: 0, startY: 0, ox: 0, oy: 0 });
 
   const rimRadiusIn = useMemo(() => rimRadiusFromPaperWidth(paperWidthIn), [paperWidthIn]);
   const goreWidthIn = useMemo(() => goreBaseWidth(paperWidthIn, goreCount), [paperWidthIn, goreCount]);
@@ -111,63 +105,6 @@ export default function App() {
     [tailH, rimRadiusIn, previewRim]
   );
 
-  const finPreview = useMemo(() => {
-    if (rimRadiusIn <= 0) {
-      return {
-        rootP: 0,
-        aftP: 0,
-        outP: 0,
-        rootMinIn: 0.02,
-        rootMaxIn: 1,
-        aftMinIn: 0.02,
-        aftMaxIn: 1,
-        outMinIn: 0.02,
-        outMaxIn: 1,
-      };
-    }
-    const rp = previewRim / rimRadiusIn;
-    const tailP = previewTail;
-    const cylP = previewCylinder;
-    const eps = Math.max(0.02 * previewRim, 1e-4);
-    const maxRootP = Math.max(tailP + cylP * 1.45, eps + 1e-6);
-    const rootP = clampIn(finRootFromTipIn * rp, eps, maxRootP);
-    const maxAftP = Math.max(eps, rootP - 0.014 * previewRim);
-    const aftP = clampIn(finAftIn * rp, eps, maxAftP);
-    const minOutP = Math.max(0.032 * previewRim, 1e-4);
-    const maxOutP = previewRim * 2.05;
-    const outP = clampIn(finOutboardIn * rp, minOutP, maxOutP);
-    return {
-      rootP,
-      aftP,
-      outP,
-      rootMinIn: eps / rp,
-      rootMaxIn: maxRootP / rp,
-      aftMinIn: eps / rp,
-      aftMaxIn: maxAftP / rp,
-      outMinIn: minOutP / rp,
-      outMaxIn: maxOutP / rp,
-    };
-  }, [finAftIn, finOutboardIn, finRootFromTipIn, previewCylinder, previewRim, previewTail, rimRadiusIn]);
-
-  useEffect(() => {
-    const rp = previewRim / Math.max(1e-9, rimRadiusIn);
-    const rIn = finPreview.rootP / rp;
-    const aIn = finPreview.aftP / rp;
-    const oIn = finPreview.outP / rp;
-    if (Math.abs(rIn - finRootFromTipIn) > 1e-5) setFinRootFromTipIn(rIn);
-    if (Math.abs(aIn - finAftIn) > 1e-5) setFinAftIn(aIn);
-    if (Math.abs(oIn - finOutboardIn) > 1e-5) setFinOutboardIn(oIn);
-  }, [
-    finAftIn,
-    finOutboardIn,
-    finPreview.aftP,
-    finPreview.outP,
-    finPreview.rootP,
-    finRootFromTipIn,
-    previewRim,
-    rimRadiusIn,
-  ]);
-
   const applyPaperWidthIn = useCallback((nextW: number) => {
     const w = clampIn(nextW, PAPER_W_MIN_IN, PAPER_W_MAX_IN);
     const r = rimRadiusFromPaperWidth(w);
@@ -207,9 +144,46 @@ export default function App() {
   );
 
   const onPatternWheel = useCallback((e: WheelEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const factor = e.deltaY > 0 ? 0.9 : 1.11;
-    setPatternZoom((z) => clampIn(z * factor, 0.3, 12));
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      const factor = e.deltaY > 0 ? 0.9 : 1.11;
+      setPatternZoom((z) => clampIn(z * factor, 0.3, 12));
+    }
+  }, []);
+
+  const onPatternPanDown = useCallback(
+    (e: PointerEvent<HTMLDivElement>) => {
+      if (e.button !== 0 || patternZoom <= 1.02) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      patternPanDrag.current = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        ox: patternPan.x,
+        oy: patternPan.y,
+      };
+    },
+    [patternPan.x, patternPan.y, patternZoom]
+  );
+
+  const onPatternPanMove = useCallback((e: PointerEvent<HTMLDivElement>) => {
+    const d = patternPanDrag.current;
+    if (d.pointerId !== e.pointerId) return;
+    setPatternPan({
+      x: d.ox + (e.clientX - d.startX),
+      y: d.oy + (e.clientY - d.startY),
+    });
+  }, []);
+
+  const onPatternPanUp = useCallback((e: PointerEvent<HTMLDivElement>) => {
+    if (patternPanDrag.current.pointerId === e.pointerId) {
+      patternPanDrag.current.pointerId = null;
+    }
+  }, []);
+
+  const resetPatternView = useCallback(() => {
+    setPatternZoom(1);
+    setPatternPan({ x: 0, y: 0 });
   }, []);
 
   const downloadSvg = useCallback(() => {
@@ -561,93 +535,6 @@ export default function App() {
           />
         </div>
 
-        <div className="field-group">
-          <h3 className="field-group-title">Tail fins (3D preview)</h3>
-          <p className="field-meta" style={{ marginTop: 0 }}>
-            Inner edge follows the tail meridian (same <strong>k</strong> as the hull) with a tiny standoff so fins
-            read as glued on. Use the viewport checkbox to hide fins.
-          </p>
-          <div className="field">
-            <div className="field-label-row">
-              <label htmlFor="finRoot">Fin root — distance from tail tip along hull (in)</label>
-              <FieldInfo label="Root distance from tail tip">
-                <p>
-                  Measured along the hull axis from the <strong>tail apex</strong> toward the nose. Larger values move
-                  the fin “band” forward (onto the tail cone, then the cylinder). The four fins stay cruciform.
-                </p>
-              </FieldInfo>
-            </div>
-            <input
-              id="finRoot"
-              type="number"
-              min={finPreview.rootMinIn}
-              max={finPreview.rootMaxIn}
-              step={0.01}
-              value={finRootFromTipIn}
-              onChange={(e) => {
-                const v = parseIn(e.target.value);
-                if (v !== null) setFinRootFromTipIn(clampIn(v, finPreview.rootMinIn, finPreview.rootMaxIn));
-              }}
-            />
-            <p className="field-meta">
-              Allowed: <strong>{fmtIn(finPreview.rootMinIn, 3)}</strong> – <strong>{fmtIn(finPreview.rootMaxIn, 3)}</strong>
-            </p>
-          </div>
-          <div className="field">
-            <div className="field-label-row">
-              <label htmlFor="finAft">Fin span toward tail tip (in)</label>
-              <FieldInfo label="Span toward tip">
-                <p>
-                  How far each fin runs from the root band toward the tail apex (along the hull). Limited so the fin
-                  does not fold past the tip for the current root position.
-                </p>
-              </FieldInfo>
-            </div>
-            <input
-              id="finAft"
-              type="number"
-              min={finPreview.aftMinIn}
-              max={finPreview.aftMaxIn}
-              step={0.01}
-              value={finAftIn}
-              onChange={(e) => {
-                const v = parseIn(e.target.value);
-                if (v !== null) setFinAftIn(clampIn(v, finPreview.aftMinIn, finPreview.aftMaxIn));
-              }}
-            />
-            <p className="field-meta">
-              Allowed: <strong>{fmtIn(finPreview.aftMinIn, 3)}</strong> – <strong>{fmtIn(finPreview.aftMaxIn, 3)}</strong>
-            </p>
-          </div>
-          <div className="field">
-            <div className="field-label-row">
-              <label htmlFor="finOut">Fin outboard span (in)</label>
-              <FieldInfo label="Outboard span">
-                <p>
-                  Perpendicular reach from the hull at the <strong>root</strong> (same for all four fins). The free
-                  outboard edge stays <strong>straight and parallel to the hull axis</strong> (like a rib along the
-                  blimp); only the inboard edge follows the tapering tail.
-                </p>
-              </FieldInfo>
-            </div>
-            <input
-              id="finOut"
-              type="number"
-              min={finPreview.outMinIn}
-              max={finPreview.outMaxIn}
-              step={0.01}
-              value={finOutboardIn}
-              onChange={(e) => {
-                const v = parseIn(e.target.value);
-                if (v !== null) setFinOutboardIn(clampIn(v, finPreview.outMinIn, finPreview.outMaxIn));
-              }}
-            />
-            <p className="field-meta">
-              Allowed: <strong>{fmtIn(finPreview.outMinIn, 3)}</strong> – <strong>{fmtIn(finPreview.outMaxIn, 3)}</strong>
-            </p>
-          </div>
-        </div>
-
         <div className="actions">
           <label className="download-option">
             <input
@@ -683,23 +570,39 @@ export default function App() {
           >
             +
           </button>
-          <button type="button" className="pattern-zoom-btn" onClick={() => setPatternZoom(1)}>
+          <button type="button" className="pattern-zoom-btn" onClick={resetPatternView}>
             Reset
           </button>
           <span className="pattern-zoom-readout">{Math.round(patternZoom * 100)}%</span>
-          <span className="pattern-toolbar-hint">Wheel over pattern to zoom</span>
+          <span className="pattern-toolbar-hint">
+            Wheel to scroll · Ctrl or ⌘ + wheel to zoom · drag pattern when zoomed
+          </span>
         </div>
-        <div className="pattern-inner" onWheel={onPatternWheel}>
-          <GoreSvg
-            paperWidthIn={paperWidthIn}
-            goreCount={goreCount}
-            noseStripHeightIn={noseH}
-            cylinderHeightIn={cylH}
-            tailStripHeightIn={tailH}
-            profileT={profileT}
-            zoom={patternZoom}
-            showSectionGuides
-          />
+        <div
+          className={`pattern-inner${patternZoom > 1.02 ? " pattern-inner--pannable" : ""}`}
+          onWheel={onPatternWheel}
+        >
+          <div
+            className="pattern-pannable"
+            style={{
+              transform: `translate(${patternPan.x}px, ${patternPan.y}px)`,
+            }}
+            onPointerDown={onPatternPanDown}
+            onPointerMove={onPatternPanMove}
+            onPointerUp={onPatternPanUp}
+            onPointerCancel={onPatternPanUp}
+          >
+            <GoreSvg
+              paperWidthIn={paperWidthIn}
+              goreCount={goreCount}
+              noseStripHeightIn={noseH}
+              cylinderHeightIn={cylH}
+              tailStripHeightIn={tailH}
+              profileT={profileT}
+              zoom={patternZoom}
+              showSectionGuides
+            />
+          </div>
         </div>
       </section>
 
@@ -711,9 +614,6 @@ export default function App() {
           tailStripHeight={previewTail}
           goreCount={goreCount}
           profileExponentK={profileK}
-          finRootFromTip={finPreview.rootP}
-          finAft={finPreview.aftP}
-          finOutboard={finPreview.outP}
         />
       </section>
     </div>

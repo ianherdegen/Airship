@@ -99,7 +99,21 @@ function buildFullGorePath(
   return `${dRight}${cylRight}${tailMid ? ` ${tailMid}` : ""}${cylLeftUp} ${leftNoseUp} Z`;
 }
 
-export function buildPrintableSvgString(props: PrintableSvgOptions): string {
+export interface PrintableGoreContent {
+  totalW: number;
+  totalH: number;
+  goreCount: number;
+  paperWidthIn: number;
+  noseStripHeightIn: number;
+  cylinderHeightIn: number;
+  tailStripHeightIn: number;
+  profileK: number;
+  singleGore: boolean;
+  /** SVG fragment: fills, guides, outlines (pattern coords, inches). */
+  body: string;
+}
+
+export function buildPrintableGoreContent(props: PrintableSvgOptions): PrintableGoreContent {
   const {
     paperWidthIn,
     goreCount,
@@ -182,19 +196,37 @@ export function buildPrintableSvgString(props: PrintableSvgOptions): string {
     )
     .join("\n");
 
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="${totalW.toFixed(3)}in" height="${totalH.toFixed(
-    3
-  )}in" viewBox="0 0 ${totalW.toFixed(4)} ${totalH.toFixed(4)}">
-  <rect width="100%" height="100%" fill="#fff"/>
-  ${fills}
+  const body = `${fills}
   ${dashed.join("\n")}
   ${outlinePaths.join("\n")}
   <text x="${(paddingIn + 0.02).toFixed(3)}" y="${(paddingIn + 0.14).toFixed(3)}" font-size="${LABEL_SIZE}" fill="#333" font-family="system-ui,sans-serif">${goreCount} gores · sheet ${paperWidthIn.toFixed(
     2
   )} in · nose ${noseStripHeightIn.toFixed(3)} · cyl ${cylinderHeightIn.toFixed(2)} · tail ${tailStripHeightIn.toFixed(
     3
-  )} · k ${k.toFixed(2)}</text>
+  )} · k ${k.toFixed(2)}</text>`;
+
+  return {
+    totalW,
+    totalH,
+    goreCount,
+    paperWidthIn,
+    noseStripHeightIn,
+    cylinderHeightIn,
+    tailStripHeightIn,
+    profileK: k,
+    singleGore,
+    body,
+  };
+}
+
+export function buildPrintableSvgString(props: PrintableSvgOptions): string {
+  const { totalW, totalH, body } = buildPrintableGoreContent(props);
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${totalW.toFixed(3)}in" height="${totalH.toFixed(
+    3
+  )}in" viewBox="0 0 ${totalW.toFixed(4)} ${totalH.toFixed(4)}">
+  <rect width="100%" height="100%" fill="#fff"/>
+  ${body}
 </svg>`;
 }
 

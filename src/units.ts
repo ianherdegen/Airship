@@ -20,6 +20,18 @@ export const GORE_H_MAX_IN = 80;
 export const SHEET_H_MIN_IN = 0.5;
 export const SHEET_H_MAX_IN = 120;
 
+/** US Letter page and typical home-printer safe margin (per side). */
+export const LETTER_W_IN = 8.5;
+export const LETTER_H_IN = 11;
+export const LETTER_PRINT_MARGIN_IN = 0.25;
+
+export function letterPrintableAreaIn(): { widthIn: number; heightIn: number } {
+  return {
+    widthIn: LETTER_W_IN - 2 * LETTER_PRINT_MARGIN_IN,
+    heightIn: LETTER_H_IN - 2 * LETTER_PRINT_MARGIN_IN,
+  };
+}
+
 export function clampIn(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;
   return Math.min(max, Math.max(min, value));

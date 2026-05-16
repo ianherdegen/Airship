@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from "react";
 import { DomeScene } from "./DomeScene";
 import { FieldInfo } from "./FieldInfo";
-import { GoreSvg, buildPrintableSvgString } from "./GoreSvg";
+import { GoreSvg, buildPrintableGoreContent, buildPrintableSvgString } from "./GoreSvg";
+import { computeLetterTileGrid, downloadGoreLetterPdf } from "./goreLetterPdf";
 import {
   goreBaseWidth,
   meridianLength,
@@ -11,6 +12,9 @@ import {
   sheetUseMetrics,
 } from "./goreMath";
 import {
+  LETTER_H_IN,
+  LETTER_PRINT_MARGIN_IN,
+  LETTER_W_IN,
   PAD_PRINT_IN,
   PAPER_W_MAX_IN,
   PAPER_W_MIN_IN,
@@ -20,6 +24,7 @@ import {
   clampIn,
   clampSymmetricCapsLayout,
   fmtIn,
+  letterPrintableAreaIn,
   maxCylinderForFullAirshipIn,
   minGoreStripHeightIn,
   minSheetHeightInches,
@@ -51,6 +56,7 @@ export default function App() {
   const [sheetHeightIn, setSheetHeightIn] = useState(DEFAULT_SHEET_HEIGHT_IN);
   const [profileT, setProfileT] = useState(DEFAULT_PROFILE_T);
   const [downloadOneGore, setDownloadOneGore] = useState(true);
+  const [pdfBusy, setPdfBusy] = useState(false);
   const [patternZoom, setPatternZoom] = useState(1);
   const [patternPan, setPatternPan] = useState({ x: 0, y: 0 });
   const patternPanDrag = useRef<{
@@ -90,6 +96,22 @@ export default function App() {
   );
 
   const oneGoreSvgWidth = useMemo(() => sheetUse.goreRowWidth / goreCount, [goreCount, sheetUse.goreRowWidth]);
+
+  const letterTilePlan = useMemo(() => {
+    const content = buildPrintableGoreContent({
+      paperWidthIn,
+      goreCount,
+      noseStripHeightIn: noseH,
+      cylinderHeightIn: cylH,
+      tailStripHeightIn: tailH,
+      profileT,
+      paddingIn: PAD_PRINT_IN,
+      singleGore: downloadOneGore,
+    });
+    const grid = computeLetterTileGrid(content.totalW, content.totalH);
+    const printable = letterPrintableAreaIn();
+    return { content, grid, printable };
+  }, [cylH, downloadOneGore, goreCount, noseH, paperWidthIn, profileT, tailH]);
 
   const previewRim = useMemo(() => 1, []);
   const previewNose = useMemo(
@@ -207,6 +229,24 @@ export default function App() {
     URL.revokeObjectURL(url);
   }, [cylH, downloadOneGore, goreCount, noseH, paperWidthIn, profileT, tailH]);
 
+  const downloadLetterPdf = useCallback(async () => {
+    setPdfBusy(true);
+    try {
+      await downloadGoreLetterPdf({
+        paperWidthIn,
+        goreCount,
+        noseStripHeightIn: noseH,
+        cylinderHeightIn: cylH,
+        tailStripHeightIn: tailH,
+        profileT,
+        paddingIn: PAD_PRINT_IN,
+        singleGore: downloadOneGore,
+      });
+    } finally {
+      setPdfBusy(false);
+    }
+  }, [cylH, downloadOneGore, goreCount, noseH, paperWidthIn, profileT, tailH]);
+
   const hMin = minGoreStripHeightIn(rimRadiusIn);
   const printableInner = printableHeightIn(sheetHeightIn);
   const sheetMin = Math.max(SHEET_H_MIN_IN, minSheetHeightInches(rimRadiusIn, 0));
@@ -268,7 +308,8 @@ export default function App() {
             <FieldInfo label="About export width">
               <p>
                 <strong>Row</strong> export is the full rim row width. <strong>Strip</strong> export is one gore wide
-                (same pattern as any other gore).
+                (same pattern as any other gore). <strong>PDF (8.5×11 tiles)</strong> splits the same 1:1 geometry across
+                letter pages with an assembly map (no scaling).
               </p>
             </FieldInfo>
           </div>
@@ -547,6 +588,20 @@ export default function App() {
           <button type="button" className="primary" onClick={downloadSvg}>
             Download SVG (print)
           </button>
+          <button type="button" disabled={pdfBusy} onClick={() => void downloadLetterPdf()}>
+            {pdfBusy ? "Building PDF…" : "Download PDF (8.5×11 tiles)"}
+          </button>
+          <p className="field-meta letter-tile-meta">
+            Pattern <strong>{fmtIn(letterTilePlan.content.totalW, 2)}</strong> ×{" "}
+            <strong>{fmtIn(letterTilePlan.content.totalH, 2)}</strong> at 1:1 →{" "}
+            <strong>
+              {letterTilePlan.grid.cols}×{letterTilePlan.grid.rows}
+            </strong>{" "}
+            letter page{letterTilePlan.grid.pageCount === 1 ? "" : "s"} (
+            {letterTilePlan.printable.widthIn.toFixed(2)}×{letterTilePlan.printable.heightIn.toFixed(2)} in printable
+            each, {LETTER_PRINT_MARGIN_IN} in margin on {LETTER_W_IN}×{LETTER_H_IN} in). PDF includes an assembly map;
+            row 1 = nose up.
+          </p>
         </div>
       </aside>
 

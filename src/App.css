@@ -376,8 +376,18 @@ button.primary {
   color: #0a0c10;
 }
 
-button:hover {
+button:hover:not(:disabled) {
   filter: brightness(1.08);
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.letter-tile-meta {
+  margin: 0;
+  line-height: 1.4;
 }
 
 .pattern-wrap {
